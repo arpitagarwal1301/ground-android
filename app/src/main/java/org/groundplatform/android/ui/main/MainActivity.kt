@@ -55,8 +55,6 @@ class MainActivity : AbstractActivity() {
   private lateinit var viewModel: MainViewModel
   private lateinit var navHostFragment: NavHostFragment
 
-  private var pendingDeepLink: Uri? = null
-
   override fun onCreate(savedInstanceState: Bundle?) {
     // Make sure this is before calling super.onCreate()
     setTheme(R.style.AppTheme)
@@ -80,15 +78,11 @@ class MainActivity : AbstractActivity() {
 
     viewModel = viewModelFactory[this, MainViewModel::class.java]
 
-    lifecycleScope.launch {
-      intent.data?.let {
-        if (navHostFragment.navController.currentDestination?.id != R.id.sign_in_fragment) {
-          viewModel.setDeepLinkUri(it)
-        } else {
-          pendingDeepLink = it
-        }
-      }
+    if (savedInstanceState == null) {
+      intent.data?.let { viewModel.setDeepLinkUri(it) }
+    }
 
+    lifecycleScope.launch {
       viewModel.navigationRequests.filterNotNull().collect { updateUi(it) }
     }
 
@@ -178,21 +172,22 @@ class MainActivity : AbstractActivity() {
   }
 
   private fun navigateTo(directions: NavDirections) {
-    val currentDestination = navHostFragment.navController.currentDestination
-    val action = currentDestination?.getAction(directions.actionId)
+    val navController = navHostFragment.navController
+    val action = navController.currentDestination?.getAction(directions.actionId)
 
     if (action == null) {
       Timber.e("Invalid navigation action for ${directions.actionId}")
       return
     }
 
-    if (currentDestination.id != action.destinationId) {
-      if (navHostFragment.navController.currentDestination?.id != currentDestination.id) {
-        Timber.e("Navigation request ignored: Current destination changed before execution.")
-        return
-      }
-      navHostFragment.navController.navigate(directions)
+    val isAlreadyOnBackStack =
+      runCatching { navController.getBackStackEntry(action.destinationId) }.isSuccess
+    if (isAlreadyOnBackStack) {
+      Timber.d("Navigation request ignored: destination is already on the back stack.")
+      return
     }
+
+    navController.navigate(directions)
   }
 
   private fun showForceUpdateDialog() {
